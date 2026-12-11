@@ -14,8 +14,8 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         {children}
       </div>
       <p className="mt-6 max-w-sm text-center text-xs text-muted">
-        Demo build: any email and password sign you in. Sample data stays in this browser tab,
-        and nothing is sent to a server.
+        Preview build: your account is real, but documents and chats are sample data that
+        stay in this browser tab.
       </p>
     </main>
   );

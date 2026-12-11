@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Same-origin API (design doc D1): the browser only talks to Next, which
+  // forwards /api/* to Express, so the session cookie stays first-party.
+  async rewrites() {
+    const apiOrigin = process.env.API_ORIGIN ?? "http://localhost:4000";
+    return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

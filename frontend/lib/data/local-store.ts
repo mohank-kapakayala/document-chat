@@ -6,22 +6,23 @@
  * client will have, so wiring the real backend later means swapping this
  * module's implementation, not touching components.
  *
- * Contains synthetic sample data only. Passwords are never stored.
+ * Auth is real (see lib/api/auth.ts): the Express API owns the session and the
+ * app shell only renders for a signed-in user. Documents and chats are still
+ * served from here until their API endpoints exist.
+ *
+ * Contains synthetic sample data only.
  */
 import {
   UPLOAD_LIMITS,
   type Chat,
   type ChatSummary,
   type Citation,
-  type Credentials,
   type DocumentItem,
   type DocumentVersion,
   type Message,
-  type SignupInput,
   type StreamEvent,
-  type User,
 } from "@/lib/contracts";
-import { ApiError, notifyUnauthorized } from "@/lib/errors";
+import { ApiError } from "@/lib/errors";
 
 /* --------------------------------- state --------------------------------- */
 
@@ -35,7 +36,6 @@ interface StoredDocument {
   versions: StoredVersion[];
 }
 interface State {
-  user: User | null;
   documents: StoredDocument[];
   chats: Chat[];
 }
@@ -62,21 +62,16 @@ function getState(): State {
   } catch {
     state = null;
   }
-  state ??= { user: null, documents: [], chats: [] };
+  if (!state) {
+    state = { documents: [], chats: [] };
+    seed();
+    save();
+  }
   return state;
 }
 
 function save() {
   sessionStorage.setItem(KEY, JSON.stringify(getState()));
-}
-
-function requireUser(): User {
-  const user = getState().user;
-  if (!user) {
-    notifyUnauthorized();
-    throw new ApiError(401, "unauthenticated", "Please sign in.");
-  }
-  return user;
 }
 
 const notFound = (what: string) => new ApiError(404, "not_found", `${what} not found.`);
@@ -249,45 +244,18 @@ function msg(role: Message["role"], content: string, createdAt = now()): Message
   return { id: uid(), role, content, citations: [], noAnswer: false, createdAt };
 }
 
-/* --------------------------------- auth --------------------------------- */
+/* ------------------------------- lifecycle ------------------------------- */
 
-export const authStore = {
-  async me(): Promise<User> {
-    await wait(150);
-    return requireUser();
-  },
-
-  /** Static demo: any well-formed credentials sign in. Nothing is verified or stored. */
-  async login({ email }: Credentials): Promise<User> {
-    await wait(400);
-    const s = getState();
-    const name = email.split("@")[0].replace(/[._-]+/g, " ");
-    s.user = { id: uid(), email: email.trim().toLowerCase(), name: name || "You" };
-    if (s.documents.length === 0) seed();
-    save();
-    return s.user;
-  },
-
-  async signup({ name, email }: SignupInput): Promise<User> {
-    await wait(400);
-    const s = getState();
-    s.user = { id: uid(), email: email.trim().toLowerCase(), name: name.trim() };
-    if (s.documents.length === 0) seed();
-    save();
-    return s.user;
-  },
-
-  async logout(): Promise<void> {
-    sessionStorage.removeItem(KEY);
-    state = null;
-  },
-};
+/** Drops this tab's sample data. Called on login, signup and logout so nothing carries across users. */
+export function clearLocalData() {
+  state = null;
+  sessionStorage.removeItem(KEY);
+}
 
 /* ------------------------------- documents ------------------------------- */
 
 export const documentStore = {
   async list(): Promise<DocumentItem[]> {
-    requireUser();
     await wait(150);
     return getState()
       .documents.map(materialize)
@@ -295,7 +263,6 @@ export const documentStore = {
   },
 
   async get(id: string): Promise<DocumentItem> {
-    requireUser();
     await wait(100);
     const doc = getState().documents.find((d) => d.id === id);
     if (!doc) throw notFound("Document");
@@ -314,7 +281,6 @@ export const documentStore = {
     onProgress?: (fraction: number) => void;
     signal?: AbortSignal;
   }): Promise<DocumentItem> {
-    requireUser();
     if (file.size > UPLOAD_LIMITS.maxBytes) {
       throw new ApiError(413, "too_large", "This file is larger than 50 MB.");
     }
@@ -346,7 +312,6 @@ export const documentStore = {
   },
 
   async retry(id: string): Promise<DocumentItem> {
-    requireUser();
     const doc = getState().documents.find((d) => d.id === id);
     if (!doc) throw notFound("Document");
     const latest = doc.versions.at(-1)!;
@@ -358,7 +323,6 @@ export const documentStore = {
 
   /** Hard delete: the document, all versions, and the text of any citation to it. */
   async remove(id: string): Promise<void> {
-    requireUser();
     await wait(300);
     const s = getState();
     if (!s.documents.some((d) => d.id === id)) throw notFound("Document");
@@ -385,7 +349,6 @@ function findChat(id: string): Chat {
 
 export const chatStore = {
   async list(): Promise<ChatSummary[]> {
-    requireUser();
     await wait(100);
     return [...getState().chats]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -393,13 +356,11 @@ export const chatStore = {
   },
 
   async get(id: string): Promise<Chat> {
-    requireUser();
     await wait(100);
     return structuredClone(findChat(id));
   },
 
   async create(scopeDocumentIds: string[]): Promise<Chat> {
-    requireUser();
     const chat: Chat = {
       id: uid(),
       title: "New chat",
@@ -413,7 +374,6 @@ export const chatStore = {
   },
 
   async updateScope(id: string, scopeDocumentIds: string[]): Promise<Chat> {
-    requireUser();
     const chat = findChat(id);
     chat.scopeDocumentIds = scopeDocumentIds;
     save();
@@ -421,7 +381,6 @@ export const chatStore = {
   },
 
   async remove(id: string): Promise<void> {
-    requireUser();
     const s = getState();
     s.chats = s.chats.filter((c) => c.id !== id);
     save();
@@ -432,7 +391,6 @@ export const chatStore = {
    * meta → token* → citations | no_answer → done.
    */
   async *ask(id: string, content: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
-    requireUser();
     const chat = findChat(id);
     chat.messages.push(msg("user", content));
     if (chat.title === "New chat") chat.title = content.slice(0, 60);
