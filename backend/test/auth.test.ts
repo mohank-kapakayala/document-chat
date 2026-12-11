@@ -4,7 +4,7 @@ import request from "supertest";
 import { createApp } from "../src/app.ts";
 import { hashPassword, verifyPassword } from "../src/auth/passwords.ts";
 import type { AppConfig } from "../src/config.ts";
-import { createMemoryAuthRepository } from "./memory-repo.ts";
+import { createMemoryAuthRepository } from "../src/auth/memory-repository.ts";
 
 const ORIGIN = "http://localhost:3000";
 const config: AppConfig = {
@@ -16,6 +16,9 @@ const config: AppConfig = {
   cookieSecure: false,
   trustProxy: "loopback",
   rateLimit: false,
+  answerModel: "unused",
+  uploadMaxBytes: 1024,
+  retrievalMinSimilarity: 0.6,
 };
 
 // Synthetic test identity only.

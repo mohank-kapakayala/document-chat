@@ -6,6 +6,12 @@ export const API_ROUTES = {
   login: '/auth/login',
   signup: '/auth/signup',
   logout: '/auth/logout',
+  documents: '/documents',
+  document: (documentId: string) => `/documents/${encodeURIComponent(documentId)}`,
+  documentRetry: (documentId: string) => `/documents/${encodeURIComponent(documentId)}/retry`,
+  chats: '/chats',
+  chat: (chatId: string) => `/chats/${encodeURIComponent(chatId)}`,
+  chatMessages: (chatId: string) => `/chats/${encodeURIComponent(chatId)}/messages`,
 } as const;
 
 export const QUERY_KEYS = {

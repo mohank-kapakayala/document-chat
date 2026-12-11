@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chatStore } from '@/api/localStore';
+import { chatsApi } from '@/api/chats';
 import { ANSWER_STATUS, CHAT_LABELS, MESSAGE_ROLE, QUERY_KEYS } from '@/constants';
 import type { Chat, Message, StreamingAnswer } from '@/types/chat';
 
@@ -50,7 +50,7 @@ function useChatStream(chatId: string): UseChatStreamResult {
       setAnswer({ content: '', citations: null, noAnswer: false, status: ANSWER_STATUS.STREAMING });
 
       try {
-        for await (const streamEvent of chatStore.ask(chatId, content, controller.signal)) {
+        for await (const streamEvent of chatsApi.ask(chatId, content, controller.signal)) {
           switch (streamEvent.event) {
             case 'token':
               setAnswer(

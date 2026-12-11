@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/api/auth';
-import { clearLocalData } from '@/api/localStore';
 import { QUERY_KEYS, ROUTES } from '@/constants';
 import type { Credentials, SignupInput, User } from '@/types/auth';
 
@@ -22,7 +21,6 @@ function useStartSession() {
   const queryClient = useQueryClient();
   return (user: User) => {
     queryClient.clear();
-    clearLocalData();
     queryClient.setQueryData(QUERY_KEYS.me, user);
   };
 }
@@ -49,7 +47,6 @@ export function useLogout() {
     mutationFn: authApi.logout,
     onSettled: () => {
       queryClient.clear();
-      clearLocalData();
       // Hard navigation flushes all in-memory state, not just the query cache.
       window.location.assign(ROUTES.login);
     },

@@ -1,9 +1,9 @@
 // Client-side checks are for UX only; the server enforces the real limits.
 export const UPLOAD_LIMITS = {
-  maxBytes: 50 * 1024 * 1024,
+  // Matches the backend's UPLOAD_MAX_MB default.
+  maxBytes: 25 * 1024 * 1024,
   accept: {
     'application/pdf': ['.pdf'],
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
     'text/plain': ['.txt'],
     'text/markdown': ['.md'],
   } as Record<string, string[]>,

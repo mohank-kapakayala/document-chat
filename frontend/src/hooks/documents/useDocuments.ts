@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { documentStore } from '@/api/localStore';
+import { documentsApi } from '@/api/documents';
 import { QUERY_KEYS } from '@/constants';
 import type { DocumentItem } from '@/types/document';
 import { isProcessing } from '@/utils/documents';
@@ -16,7 +16,7 @@ function pollWhileProcessing(documents: DocumentItem[] | undefined): number | fa
 export function useDocuments() {
   return useQuery({
     queryKey: QUERY_KEYS.documents,
-    queryFn: documentStore.list,
+    queryFn: documentsApi.list,
     refetchInterval: (query) => pollWhileProcessing(query.state.data),
   });
 }
@@ -24,7 +24,7 @@ export function useDocuments() {
 export function useDocument(id: string) {
   return useQuery({
     queryKey: QUERY_KEYS.document(id),
-    queryFn: () => documentStore.get(id),
+    queryFn: () => documentsApi.get(id),
     refetchInterval: (query) =>
       pollWhileProcessing(query.state.data ? [query.state.data] : undefined),
   });
@@ -33,7 +33,7 @@ export function useDocument(id: string) {
 export function useUploadDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: documentStore.upload,
+    mutationFn: documentsApi.upload,
     onSuccess: (document) => {
       queryClient.setQueryData<DocumentItem[]>(QUERY_KEYS.documents, (previous) => [
         document,
@@ -47,7 +47,7 @@ export function useUploadDocument() {
 export function useRetryDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: documentStore.retry,
+    mutationFn: documentsApi.retry,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.documents }),
   });
 }
@@ -55,7 +55,7 @@ export function useRetryDocument() {
 export function useDeleteDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: documentStore.remove,
+    mutationFn: documentsApi.remove,
     onSuccess: (_void, id) => {
       // Gone everywhere: list, detail, and any open chat showing its citations.
       queryClient.setQueryData<DocumentItem[]>(QUERY_KEYS.documents, (previous) =>

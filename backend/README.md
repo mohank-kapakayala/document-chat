@@ -11,9 +11,14 @@ cd backend
 pnpm install
 cp .env.example .env          # then set DATABASE_URL with your local Postgres credentials
 createdb docchat              # or create it however you prefer
-pnpm migrate                  # creates users + sessions tables
+pnpm migrate                  # users, sessions, documents, versions, chunks, chats (needs pgvector)
 pnpm dev                      # http://localhost:4000
 ```
+
+**No database yet?** Leave `DATABASE_URL` unset and skip `createdb`/`pnpm migrate`. The API
+then keeps users, sessions, documents, chunks and chats in memory (indexing and answers work
+the same) and logs a warning at startup. Everything is lost on restart, so sign up again
+each time. Production refuses to start without `DATABASE_URL`.
 
 Run the frontend (`cd frontend && pnpm dev`) and open http://localhost:3000. Next rewrites
 `/api/*` to this server (`API_ORIGIN`, default `http://localhost:4000`), so the browser only
@@ -28,6 +33,22 @@ ever talks to one origin.
 | POST | `/api/auth/logout` | – | `204`, session deleted, cookie cleared |
 | GET  | `/api/auth/me` | – | `200` user, or `401 unauthenticated` |
 | GET  | `/api/health` | – | `200 { ok: true }` |
+
+## Documents and chat API (all require a session)
+
+| Method | Path | Body | Success |
+|--------|------|------|---------|
+| GET | `/api/documents` | – | `200` the user's documents with versions and status |
+| GET | `/api/documents/:id` | – | `200` one document, `404` if missing or not yours |
+| POST | `/api/documents` | multipart `file` (+ `documentId` to add a version) | `201` document; indexing starts |
+| POST | `/api/documents/:id/retry` | – | `200` re-queues a failed latest version |
+| DELETE | `/api/documents/:id` | – | `204` deletes versions, chunks and vectors |
+| GET/POST | `/api/chats` | `{ scopeDocumentIds }` on POST | chat list / new chat |
+| GET/PATCH/DELETE | `/api/chats/:id` | `{ scopeDocumentIds }` on PATCH | one chat with messages |
+| POST | `/api/chats/:id/messages` | `{ content }` | `text/event-stream`: `meta → token* → citations \| no_answer → done` (or `error`) |
+
+Limits: 25 MB per file (`UPLOAD_MAX_MB`), PDF/TXT/MD, 30 uploads per hour and 20 questions
+per minute per user, 1,000 pages or 3,000 chunks per document.
 
 Errors are always `{ "error": { "code", "message", "fields"? } }`.
 
@@ -58,5 +79,6 @@ pnpm typecheck
   needs email verification.
 - Rate limits are kept in process memory. Use a shared store (e.g. Redis) when running more
   than one instance.
-- Documents, chats and the answer stream are not implemented yet; the frontend still serves
-  them from in-browser sample data.
+- Ingestion runs in-process, one file at a time, and PDF parsing runs on the main thread:
+  a very large PDF delays other requests while it parses. Move extraction to a worker
+  thread or a separate job runner before real traffic.

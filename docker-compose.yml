@@ -1,0 +1,38 @@
+# One-command run: `ANTHROPIC_API_KEY=... docker compose up --build`, then open http://localhost:3000.
+# Postgres ships with pgvector. Data persists in the `pgdata` volume.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: docchat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docchat-local-only}
+      POSTGRES_DB: docchat
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docchat"]
+      interval: 2s
+      retries: 30
+
+  backend:
+    build: ./backend
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://docchat:${POSTGRES_PASSWORD:-docchat-local-only}@db:5432/docchat
+      ALLOWED_ORIGINS: http://localhost:3000
+      # Plain HTTP on localhost; set to true behind HTTPS.
+      COOKIE_SECURE: "false"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY}
+    depends_on:
+      db: { condition: service_healthy }
+    volumes: [models:/app/node_modules/@huggingface/transformers/.cache]
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { API_ORIGIN: http://backend:4000 }
+    ports: ["3000:3000"]
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+  models:

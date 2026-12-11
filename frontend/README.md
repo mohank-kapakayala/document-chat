@@ -15,28 +15,17 @@ Sign-in needs the backend running (see [../backend/README.md](../backend/README.
 `/api/*` is forwarded to `API_ORIGIN` (default `http://localhost:4000`) by
 [next.config.ts](next.config.ts).
 
-## Real vs mock
+## Data
 
-- **Real:** sign up, log in, log out and the session check go to the Express API
-  ([src/api/auth.ts](src/api/auth.ts)). [src/proxy.ts](src/proxy.ts) sends visitors without
-  a session cookie on `/chat/*` and `/documents/*` to `/login?next=…`. It only checks that
-  the cookie exists; the backend validates the session on every call.
-- **Mock:** documents and chats come from [src/api/localStore.ts](src/api/localStore.ts).
-  It makes no network calls, keeps data in `sessionStorage` for the current tab, and clears
-  it on login, signup and logout. It contains synthetic sample data only.
+Everything comes from the Express API: sign-in ([src/api/auth.ts](src/api/auth.ts)),
+documents with upload progress over XHR ([src/api/documents.ts](src/api/documents.ts)),
+and chats with the answer streamed over SSE ([src/api/chats.ts](src/api/chats.ts),
+parsed and validated in [src/utils/sse.ts](src/utils/sse.ts)). Every response is checked
+against the zod schemas in `src/types`.
 
-Mock behaviours worth trying:
-
-- Upload any PDF, DOCX, TXT or MD file. It moves through queued, reading and indexing to
-  ready in about 9 seconds.
-- A file whose name contains `scan` fails with an OCR message, so you can try Retry.
-- Upload a file with the same name as an existing one. You're asked whether it is a new
-  version, and the old version keeps answering until the new one is ready.
-- Ask about "weather" or "capital of" to see the honest "not found" answer.
-- Delete a document that past answers cited. Their citations change to "Source deleted".
-
-Answers are canned sample text, so they don't depend on what you ask or which documents
-are in scope.
+[src/proxy.ts](src/proxy.ts) sends visitors without a session cookie on `/chat/*` and
+`/documents/*` to `/login?next=…`. It only checks that the cookie exists; the backend
+validates the session on every call.
 
 ## Scripts
 
@@ -59,7 +48,7 @@ src/
   features/       UI grouped by feature: auth, chat, documents
   components/     shared UI: ui/ (Radix-based primitives), layout/, loaders/
   hooks/          TanStack Query and other hooks, one folder per feature
-  api/            API client, auth API, and the local mock store
+  api/            fetch client and the auth, documents and chats APIs
   constants/      routes, API paths, enums, and every UI string in labels/
   types/          zod schemas and TypeScript types
   utils/          pure helpers, with tests next to them

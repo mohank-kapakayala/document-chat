@@ -1,14 +1,47 @@
 import pg from "pg";
-import { createApp } from "./app.ts";
-import { createPgAuthRepository } from "./auth/repository.ts";
+import { createApp, type DocChatDeps } from "./app.ts";
+import { createMemoryAuthRepository } from "./auth/memory-repository.ts";
+import { createPgAuthRepository, type AuthRepository } from "./auth/repository.ts";
+import { createClaudeAnswerModel } from "./chat/answer.ts";
+import { createChatRepository } from "./chat/repository.ts";
+import { createPgRetriever } from "./chat/retrieve.ts";
 import { loadConfig } from "./config.ts";
+import { createDocumentRepository } from "./documents/repository.ts";
+import { createLocalEmbedder } from "./ingestion/embed.ts";
+import { createIngestionWorker } from "./ingestion/worker.ts";
+import { createMemoryDocChat } from "./memory/store.ts";
 
 const config = loadConfig();
-const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
-pool.on("error", (err) => console.error("[db] idle client error:", err.message));
+const embedder = createLocalEmbedder();
+const answerModel = createClaudeAnswerModel(config.answerModel);
 
-const authRepo = createPgAuthRepository(pool);
-const app = createApp({ config, authRepo });
+let pool: pg.Pool | null = null;
+let authRepo: AuthRepository;
+let docChat: DocChatDeps;
+if (config.databaseUrl) {
+  pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+  pool.on("error", (err) => console.error("[db] idle client error:", err.message));
+  authRepo = createPgAuthRepository(pool);
+  docChat = {
+    documentRepo: createDocumentRepository(pool),
+    chatRepo: createChatRepository(pool),
+    worker: createIngestionWorker(pool, embedder),
+    retrieve: createPgRetriever(pool, embedder),
+    answerModel,
+  };
+} else {
+  console.warn("[storage] DATABASE_URL not set: using in-memory storage. All data is lost on restart.");
+  authRepo = createMemoryAuthRepository().repo;
+  docChat = createMemoryDocChat(embedder, answerModel);
+}
+const { worker } = docChat;
+const app = createApp({ config, authRepo, docChat });
+
+// Finish uploads a previous process left half-indexed.
+worker
+  .resumePending()
+  .then((count) => count && console.log(`[ingestion] resumed ${count} pending version(s)`))
+  .catch((err: Error) => console.error("[ingestion] resume failed:", err.message));
 
 const server = app.listen(config.port, () => {
   console.log(`API listening on http://localhost:${config.port}`);
@@ -26,7 +59,7 @@ function shutdown(signal: string) {
   console.log(`${signal} received, shutting down`);
   clearInterval(sweep);
   server.close(() => {
-    pool.end().finally(() => process.exit(0));
+    (pool ? pool.end() : Promise.resolve()).finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 }

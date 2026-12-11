@@ -25,5 +25,5 @@ export const DEFAULT_ERROR_MESSAGES = {
   serverError: 'The server had a problem. Please try again.',
   requestFailed: 'Request failed.',
   notFound: (resource: string) => `${resource} not found.`,
-  fileTooLarge: 'This file is larger than 50 MB.',
+  fileTooLarge: 'This file is larger than 25 MB.',
 } as const;

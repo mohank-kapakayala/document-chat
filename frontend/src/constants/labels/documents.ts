@@ -67,7 +67,7 @@ export const UPLOAD_LABELS = {
   dropHere: 'Drop files here',
   or: ' or ',
   browse: 'browse',
-  acceptedTypes: (maxSize: string) => `PDF, DOCX, TXT or Markdown · up to ${maxSize} each`,
+  acceptedTypes: (maxSize: string) => `PDF, TXT or Markdown · up to ${maxSize} each`,
   chooseFiles: 'Choose files to upload',
   uploadsInProgress: 'Uploads in progress',
   uploading: (name: string) => `Uploading ${name}`,

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { AuthRepository, UserRecord } from "../src/auth/repository.ts";
+import type { AuthRepository, UserRecord } from "./repository.ts";
 
-/** In-memory AuthRepository with the same semantics as the Postgres one. */
+/** In-memory AuthRepository with the same semantics as the Postgres one. Data is lost on restart. */
 export function createMemoryAuthRepository() {
   const users: UserRecord[] = [];
   const sessions = new Map<string, { userId: string; expiresAt: Date }>();
