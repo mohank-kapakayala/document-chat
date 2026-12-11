@@ -67,16 +67,24 @@ app/
 proxy.ts                        Optimistic redirect (matcher excludes /api, /_next, static files)
 ```
 
-Code is organized by feature. Shared building blocks stay generic.
+All application code lives under `src/`. Route files in `src/app` stay thin and render a view. (`src/pages` is not used: Next.js would treat it as the Pages Router.)
 
 ```
-features/
-  auth/       forms, schemas, useUser
-  documents/  UploadDropzone, DocumentRow, StatusBadge, VersionHistory, DeleteDialog, queries.ts
-  chat/       Composer, MessageList, AssistantMessage, CitationChip, SourcesPanel, useChatStream.ts
-components/ui/  Button, Dialog, Toast, Tooltip… (shadcn/ui on Radix: copied into the repo, accessible)
-lib/api/        client.ts (fetch wrapper + typed errors), server.ts (server-only), stream.ts (SSE parser)
+src/
+  app/         Next.js routes only: metadata + Suspense, then render a view
+  views/       Route-level screens that own data loading (ChatPage, DocumentsPage, …)
+  features/    Feature pieces: auth/, chat/, documents/ (PascalCase component files)
+  components/  Generic building blocks: ui/ (Button, Dialog, Tooltip…), layout/, loaders/
+  hooks/       auth/, chat/, documents/: TanStack Query hooks, useChatStream, useUploadQueue
+  api/         client.ts (fetch wrapper), auth.ts, localStore.ts (static stand-in)
+  constants/   ROUTES, API_ROUTES, QUERY_KEYS, enums, labels/* (all UI copy); barrel index.ts
+  types/       zod contract schemas + inferred types, UI state types
+  utils/       cn, formatters, citations, document helpers, errors
+  providers/   AppProviders (QueryClient, tooltips, toasts, 401 handling)
+  styles/      globals.css (design tokens)
 ```
+
+Conventions: no inline user-facing strings or paths (use `constants/`), `interface XxxProps` above each component, `handleXxx` for handlers, early returns or `renderContent()` instead of nested ternaries, `data-testid` on actions, Prettier (single quotes, width 100).
 
 ## 4. Screens
 
