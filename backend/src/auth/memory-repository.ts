@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { AuthRepository, UserRecord } from "./repository.ts";
 
-/** In-memory AuthRepository with the same semantics as the Postgres one. Data is lost on restart. */
+export interface MemoryAuthState {
+  users: UserRecord[];
+  /** Session token hashes (hex), never raw tokens. */
+  sessions: { tokenHash: string; userId: string; expiresAt: string }[];
+}
+
+/**
+ * In-memory AuthRepository with the same semantics as the Postgres one. Data lives only
+ * in this process unless the server snapshots it (see memory/snapshot.ts).
+ */
 export function createMemoryAuthRepository() {
   const users: UserRecord[] = [];
   const sessions = new Map<string, { userId: string; expiresAt: Date }>();
@@ -29,11 +38,37 @@ export function createMemoryAuthRepository() {
     async deleteSession(tokenHash) {
       sessions.delete(key(tokenHash));
     },
+    async deleteUser(userId) {
+      const index = users.findIndex((u) => u.id === userId);
+      if (index === -1) return false;
+      users.splice(index, 1);
+      for (const [k, s] of sessions) if (s.userId === userId) sessions.delete(k);
+      return true;
+    },
     async deleteExpiredSessions(now) {
       let n = 0;
       for (const [k, s] of sessions) if (s.expiresAt <= now && sessions.delete(k)) n++;
       return n;
     },
   };
-  return { repo, users, sessions };
+  const state = {
+    export(): MemoryAuthState {
+      return {
+        users: users.map((u) => ({ ...u })),
+        sessions: [...sessions].map(([tokenHash, s]) => ({
+          tokenHash,
+          userId: s.userId,
+          expiresAt: s.expiresAt.toISOString(),
+        })),
+      };
+    },
+    import(snapshot: MemoryAuthState) {
+      users.splice(0, users.length, ...snapshot.users);
+      sessions.clear();
+      for (const s of snapshot.sessions) {
+        sessions.set(s.tokenHash, { userId: s.userId, expiresAt: new Date(s.expiresAt) });
+      }
+    },
+  };
+  return { repo, users, sessions, state };
 }

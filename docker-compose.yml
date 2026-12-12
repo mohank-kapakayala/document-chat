@@ -1,4 +1,4 @@
-# One-command run: `ANTHROPIC_API_KEY=... docker compose up --build`, then open http://localhost:3000.
+# One-command run: `GEMINI_API_KEY=... docker compose up --build`, then open http://localhost:3000.
 # Postgres ships with pgvector. Data persists in the `pgdata` volume.
 services:
   db:
@@ -21,7 +21,7 @@ services:
       ALLOWED_ORIGINS: http://localhost:3000
       # Plain HTTP on localhost; set to true behind HTTPS.
       COOKIE_SECURE: "false"
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY}
     depends_on:
       db: { condition: service_healthy }
     volumes: [models:/app/node_modules/@huggingface/transformers/.cache]

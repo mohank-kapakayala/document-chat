@@ -12,8 +12,6 @@ export const AUTH_LABELS = {
   newHere: 'New here? ',
   createAnAccount: 'Create an account',
   alreadyHaveAccount: 'Already have an account? ',
-  previewNotice:
-    'Preview build: your account is real, but documents and chats are sample data that stay in this browser tab.',
 } as const;
 
 export const AUTH_VALIDATION_MESSAGES = {
@@ -22,4 +20,16 @@ export const AUTH_VALIDATION_MESSAGES = {
   enterPassword: 'Enter your password',
   passwordTooShort: (min: number) => `Use at least ${min} characters`,
   passwordTooLong: (max: number) => `Use at most ${max} characters`,
+} as const;
+
+export const DELETE_ACCOUNT_LABELS = {
+  title: 'Delete your account?',
+  removes: 'This permanently removes your account and everything in it:',
+  documents: 'every document, version and search index',
+  chats: 'every chat and answer',
+  cannotUndo: "This can't be undone.",
+  password: 'Password',
+  passwordHint: 'Enter your password to confirm.',
+  confirm: 'Delete account',
+  failed: "Couldn't delete your account. Try again.",
 } as const;

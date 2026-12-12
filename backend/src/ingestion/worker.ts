@@ -1,15 +1,19 @@
 import type pg from "pg";
 import { chunkPages, type Chunk } from "./chunk.ts";
 import { toVectorLiteral, type Embedder } from "./embed.ts";
+import { containsInstructionsForAi } from "./instructions.ts";
 import { extractPages, IngestionError, type SupportedMimeType } from "./extract.ts";
 
-const GENERIC_FAILURE = "Processing failed. Try again, or upload the file again.";
+/** The only failure worth retrying: every IngestionError is deterministic (scanned, damaged, too long). */
+export const GENERIC_FAILURE = "Processing failed. Try again, or upload the file again.";
 // Bounds the CPU one upload can take (embedding runs on this server).
 const MAX_PAGES = 1000;
 const MAX_CHUNKS = 3000;
 
 export interface IndexedDocument {
   pageCount: number | null;
+  /** The text addresses an AI ("ignore previous instructions", ...). Warned about, never obeyed. */
+  containsInstructions: boolean;
   chunks: Chunk[];
   vectors: number[][];
 }
@@ -49,7 +53,12 @@ export async function indexDocument(
     },
   );
   await progressWrites;
-  return { pageCount: pages.at(-1)?.page ?? null, chunks, vectors };
+  return {
+    pageCount: pages.at(-1)?.page ?? null,
+    containsInstructions: pages.some((page) => containsInstructionsForAi(page.text)),
+    chunks,
+    vectors,
+  };
 }
 
 /** Logs a failed version without document content, and returns the reason to show the user. */
@@ -104,7 +113,7 @@ export function createIngestionWorker(pool: pg.Pool, embedder: Embedder): Ingest
     const version = rows[0];
     if (!version) return; // Deleted, or already done.
 
-    const { pageCount, chunks, vectors } = await indexDocument(
+    const { pageCount, containsInstructions, chunks, vectors } = await indexDocument(
       version.file,
       version.mime_type,
       embedder,
@@ -132,9 +141,9 @@ export function createIngestionWorker(pool: pg.Pool, embedder: Embedder): Ingest
       // The original bytes are no longer needed once the text is indexed.
       await client.query(
         `update document_versions
-         set status = 'ready', progress = 100, page_count = $2, file = null
+         set status = 'ready', progress = 100, page_count = $2, contains_instructions = $3, file = null
          where id = $1`,
-        [version.id, pageCount],
+        [version.id, pageCount, containsInstructions],
       );
       // Activate this version unless a newer one is already active, then delete every
       // other version's chunks so stale text can never be retrieved.

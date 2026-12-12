@@ -10,7 +10,10 @@ export interface CitationDto {
   documentName: string;
   page: number | null;
   snippet: string;
-  status: "active" | "deleted";
+  /** The exact text that supports the answer, to highlight inside snippet; null if unknown. */
+  highlight: string | null;
+  /** superseded = the cited version is no longer the document's active version (computed on read). */
+  status: "active" | "deleted" | "superseded";
 }
 
 export interface MessageDto {
@@ -34,6 +37,29 @@ export interface ChatDto extends ChatSummaryDto {
 }
 
 export const DEFAULT_CHAT_TITLE = "New chat";
+
+/** Replaces an answer that used a deleted document: deleted means gone, chats included. */
+export const REMOVED_ANSWER_TEXT = "This answer was removed because a document it used was deleted.";
+
+/**
+ * Marks citations whose version is no longer active, so old answers from a replaced
+ * version are visibly outdated. activeVersionByDocument maps document id → active version id.
+ */
+export function markSupersededCitations(
+  messages: MessageDto[],
+  activeVersionByDocument: Map<string, string | null>,
+): MessageDto[] {
+  return messages.map((message) => ({
+    ...message,
+    citations: message.citations.map((stored) => {
+      // Answers saved before highlights existed have no highlight field.
+      const citation: CitationDto = { ...stored, highlight: stored.highlight ?? null };
+      if (citation.status !== "active") return citation;
+      const active = activeVersionByDocument.get(citation.documentId);
+      return active && active !== citation.versionId ? { ...citation, status: "superseded" as const } : citation;
+    }),
+  }));
+}
 export const TITLE_MAX_LENGTH = 80;
 
 interface ChatRow {
@@ -86,12 +112,20 @@ export function createChatRepository(pool: pg.Pool) {
        where chat_id = $1 order by created_at, id`,
       [chat.id],
     );
+    const dtos = messages.map(toMessageDto);
+    const citedDocumentIds = [...new Set(dtos.flatMap((m) => m.citations.map((c) => c.documentId)))];
+    const { rows: active } = citedDocumentIds.length
+      ? await pool.query<{ id: string; active_version_id: string | null }>(
+          "select id, active_version_id from documents where user_id = $1 and id = any($2::uuid[])",
+          [userId, citedDocumentIds],
+        )
+      : { rows: [] };
     return {
       id: chat.id,
       title: chat.title,
       updatedAt: chat.updated_at.toISOString(),
       scopeDocumentIds: chat.scope_document_ids,
-      messages: messages.map(toMessageDto),
+      messages: markSupersededCitations(dtos, new Map(active.map((row) => [row.id, row.active_version_id]))),
     };
   }
 

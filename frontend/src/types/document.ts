@@ -15,7 +15,10 @@ export const documentVersionSchema = z.object({
   failureReason: z.string().nullable(),
   sizeBytes: z.number(),
   pageCount: z.number().nullable(),
-  tableCount: z.number().nullable(),
+  // A retry could succeed (false for deterministic failures such as a scanned PDF).
+  canRetry: z.boolean(),
+  // The text contains instructions aimed at an AI. Warned about; never obeyed.
+  containsInstructions: z.boolean(),
   createdAt: z.string(),
 });
 export type DocumentVersion = z.infer<typeof documentVersionSchema>;
@@ -29,8 +32,6 @@ export const documentSchema = z.object({
   // Newest upload; may differ from active while it is still processing.
   latestVersion: documentVersionSchema,
   versions: z.array(documentVersionSchema),
-  summary: z.string().nullable(),
-  suggestedQuestions: z.array(z.string()),
   updatedAt: z.string(),
 });
 export type DocumentItem = z.infer<typeof documentSchema>;

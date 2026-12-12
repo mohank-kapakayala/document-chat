@@ -30,6 +30,33 @@ export function isCitationDeleted(citation: Citation): boolean {
   return citation.status === CITATION_STATUS.DELETED;
 }
 
+export function isCitationSuperseded(citation: Citation): boolean {
+  return citation.status === CITATION_STATUS.SUPERSEDED;
+}
+
+// "file.pdf · v1 · p. 3", flagged when that version has since been replaced.
 export function getCitationLabel(citation: Citation): string {
-  return CITATION_LABELS.label(citation.documentName, citation.versionNumber, citation.page);
+  const label = CITATION_LABELS.label(citation.documentName, citation.versionNumber, citation.page);
+  return isCitationSuperseded(citation) ? `${label}${CITATION_LABELS.supersededSuffix}` : label;
+}
+
+export interface HighlightParts {
+  before: string;
+  match: string;
+  after: string;
+}
+
+// Finds the supporting text inside a snippet, ignoring case and whitespace differences.
+// Returns null when there is nothing to highlight or it isn't in the snippet.
+export function splitHighlight(snippet: string, highlight: string | null): HighlightParts | null {
+  const words = highlight?.trim().split(/\s+/).filter(Boolean) ?? [];
+  if (words.length === 0) return null;
+  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const match = new RegExp(escaped.join('\\s+'), 'i').exec(snippet);
+  if (!match) return null;
+  return {
+    before: snippet.slice(0, match.index),
+    match: match[0],
+    after: snippet.slice(match.index + match[0].length),
+  };
 }

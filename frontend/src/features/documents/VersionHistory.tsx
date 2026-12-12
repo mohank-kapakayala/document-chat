@@ -31,7 +31,6 @@ export function VersionHistory({ document }: VersionHistoryProps) {
               <span className="text-muted">
                 {formatBytes(version.sizeBytes)}
                 {version.pageCount ? DOCUMENT_DETAIL_LABELS.versionPages(version.pageCount) : ''}
-                {version.tableCount ? DOCUMENT_DETAIL_LABELS.versionTables(version.tableCount) : ''}
               </span>
               <span className="ml-auto text-xs text-muted">
                 {formatRelative(version.createdAt)}

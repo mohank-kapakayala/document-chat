@@ -1,10 +1,13 @@
 'use client';
 
-import { LogOut } from 'lucide-react';
+import { Ellipsis, LogOut, UserX } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/Menu';
 import { SHELL_LABELS } from '@/constants';
 import { useLogout } from '@/hooks/auth/useAuth';
 import type { User } from '@/types/auth';
+import { DeleteAccountDialog } from './DeleteAccountDialog';
 
 interface UserFooterProps {
   // Undefined while the session is still loading.
@@ -14,6 +17,7 @@ interface UserFooterProps {
 // Signed-in user's avatar initial, name and email, with the sign-out button.
 export function UserFooter({ user }: UserFooterProps) {
   const { mutate: logout, isPending } = useLogout();
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 
   if (!user) {
     return (
@@ -50,6 +54,24 @@ export function UserFooter({ user }: UserFooterProps) {
       >
         {isPending ? null : <LogOut />}
       </Button>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-testid="account-actions-btn"
+            aria-label={SHELL_LABELS.accountActions}
+          >
+            <Ellipsis />
+          </Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem destructive onSelect={() => setIsDeleteDialogOpen(true)}>
+            <UserX /> {SHELL_LABELS.deleteAccount}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      <DeleteAccountDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen} />
     </div>
   );
 }

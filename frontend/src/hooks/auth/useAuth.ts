@@ -52,3 +52,14 @@ export function useLogout() {
     },
   });
 }
+
+export function useDeleteAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: authApi.deleteAccount,
+    onSuccess: () => {
+      queryClient.clear();
+      window.location.assign(ROUTES.signup);
+    },
+  });
+}

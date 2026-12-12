@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { AnswerModel } from "../chat/answer.ts";
 import {
   DEFAULT_CHAT_TITLE,
+  markSupersededCitations,
+  REMOVED_ANSWER_TEXT,
   TITLE_MAX_LENGTH,
   type ChatDto,
   type ChatRepository,
@@ -12,7 +14,7 @@ import type { RetrievedChunk, Retriever } from "../chat/retrieve.ts";
 import type { DocumentDto, DocumentRepository, DocumentVersionDto } from "../documents/repository.ts";
 import type { Embedder } from "../ingestion/embed.ts";
 import type { SupportedMimeType } from "../ingestion/extract.ts";
-import { failureReason, indexDocument, type IngestionWorker } from "../ingestion/worker.ts";
+import { failureReason, GENERIC_FAILURE, indexDocument, type IngestionWorker } from "../ingestion/worker.ts";
 import type { DocChatDeps } from "../app.ts";
 
 /*
@@ -41,6 +43,7 @@ interface StoredVersion {
   failureReason: string | null;
   sizeBytes: number;
   pageCount: number | null;
+  containsInstructions: boolean;
   createdAt: Date;
   /** Original bytes, dropped once indexed. */
   file: Buffer | null;
@@ -71,7 +74,23 @@ function dot(a: number[], b: number[]): number {
   return sum;
 }
 
-export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel): DocChatDeps {
+/** Everything the store holds, in a JSON-safe shape (dates as ISO strings, bytes as base64). */
+export interface MemoryDocChatState {
+  documents: (Omit<StoredDocument, "updatedAt"> & { updatedAt: string })[];
+  versions: (Omit<StoredVersion, "createdAt" | "file"> & { createdAt: string; file: string | null })[];
+  chunks: StoredChunk[];
+  chats: (Omit<StoredChat, "updatedAt"> & { updatedAt: string })[];
+}
+
+export interface MemoryDocChat extends DocChatDeps {
+  state: {
+    export(): MemoryDocChatState;
+    /** Replaces everything. Call before serving requests, then worker.resumePending(). */
+    import(snapshot: MemoryDocChatState): void;
+  };
+}
+
+export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel): MemoryDocChat {
   const documents = new Map<string, StoredDocument>();
   const versions = new Map<string, StoredVersion>();
   let chunks: StoredChunk[] = [];
@@ -90,7 +109,8 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
     failureReason: v.failureReason,
     sizeBytes: v.sizeBytes,
     pageCount: v.pageCount,
-    tableCount: null,
+    canRetry: v.status === "failed" && v.file !== null && v.failureReason === GENERIC_FAILURE,
+    containsInstructions: v.containsInstructions,
     createdAt: v.createdAt.toISOString(),
   });
 
@@ -108,8 +128,6 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
       activeVersionId: d.activeVersionId,
       latestVersion: list.at(-1)!,
       versions: list,
-      summary: null,
-      suggestedQuestions: [],
       updatedAt: d.updatedAt.toISOString(),
     };
   };
@@ -155,6 +173,7 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
         failureReason: null,
         sizeBytes: file.length,
         pageCount: null,
+        containsInstructions: false,
         createdAt: new Date(),
         file,
       };
@@ -166,7 +185,9 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
     async requeueFailed(userId, documentId) {
       if (!ownedDocument(userId, documentId)) return null;
       const latest = versionsOf(documentId).at(-1);
-      if (!latest || latest.status !== "failed" || !latest.file) return null;
+      if (!latest || latest.status !== "failed" || !latest.file || latest.failureReason !== GENERIC_FAILURE) {
+        return null; // Deterministic failures (scanned, damaged, too long) would fail again.
+      }
       Object.assign(latest, { status: "queued", progress: 0, failureReason: null });
       return latest.id;
     },
@@ -180,6 +201,9 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
         if (chat.userId !== userId) continue;
         chat.scopeDocumentIds = chat.scopeDocumentIds.filter((id) => id !== documentId);
         for (const message of chat.messages) {
+          if (!message.citations.some((c) => c.documentId === documentId)) continue;
+          // The answer's text came from the deleted document: remove it, not just the snippet.
+          message.content = REMOVED_ANSWER_TEXT;
           message.citations = message.citations.map((c) =>
             c.documentId === documentId ? { ...c, snippet: "", status: "deleted" } : c,
           );
@@ -209,7 +233,13 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
     const indexed = await indexDocument(version.file, document.mimeType, embedder, setStage);
     if (!versions.has(version.id)) return; // Deleted while indexing.
 
-    Object.assign(version, { status: "ready", progress: 100, pageCount: indexed.pageCount, file: null });
+    Object.assign(version, {
+      status: "ready",
+      progress: 100,
+      pageCount: indexed.pageCount,
+      containsInstructions: indexed.containsInstructions,
+      file: null,
+    });
     const active = document.activeVersionId ? versions.get(document.activeVersionId) : undefined;
     if (active && active.versionNumber >= version.versionNumber) return; // A newer version won.
 
@@ -256,9 +286,18 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
       queue.push(versionId);
       void drain();
     },
-    // Nothing survives a restart, so there is never anything to resume.
+    // Versions a previous process left unfinished (only possible after a snapshot import).
     async resumePending() {
-      return 0;
+      let count = 0;
+      for (const version of versions.values()) {
+        if (["queued", "parsing", "embedding"].includes(version.status) && version.file) {
+          Object.assign(version, { status: "queued", progress: 0 });
+          queue.push(version.id);
+          count++;
+        }
+      }
+      void drain();
+      return count;
     },
   };
 
@@ -304,7 +343,10 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
     title: chat.title,
     updatedAt: chat.updatedAt.toISOString(),
     scopeDocumentIds: [...chat.scopeDocumentIds],
-    messages: chat.messages.map((m) => ({ ...m, citations: [...m.citations] })),
+    messages: markSupersededCitations(
+      chat.messages,
+      new Map([...documents.values()].filter((d) => d.userId === chat.userId).map((d) => [d.id, d.activeVersionId])),
+    ),
   });
 
   const chatRepo: ChatRepository = {
@@ -365,5 +407,45 @@ export function createMemoryDocChat(embedder: Embedder, answerModel: AnswerModel
     },
   };
 
-  return { documentRepo, chatRepo, worker, retrieve, answerModel };
+  const state: MemoryDocChat["state"] = {
+    export() {
+      return {
+        documents: [...documents.values()].map((d) => ({ ...d, updatedAt: d.updatedAt.toISOString() })),
+        versions: [...versions.values()].map((v) => ({
+          ...v,
+          createdAt: v.createdAt.toISOString(),
+          file: v.file ? v.file.toString("base64") : null,
+        })),
+        chunks: [...chunks],
+        chats: [...chats.values()].map((c) => ({ ...c, updatedAt: c.updatedAt.toISOString() })),
+      };
+    },
+    import(snapshot) {
+      documents.clear();
+      versions.clear();
+      chats.clear();
+      for (const d of snapshot.documents) documents.set(d.id, { ...d, updatedAt: new Date(d.updatedAt) });
+      for (const v of snapshot.versions) {
+        versions.set(v.id, {
+          ...v,
+          containsInstructions: v.containsInstructions ?? false, // absent in older snapshots
+          createdAt: new Date(v.createdAt),
+          file: v.file ? Buffer.from(v.file, "base64") : null,
+        });
+      }
+      chunks = [...snapshot.chunks];
+      for (const c of snapshot.chats) chats.set(c.id, { ...c, updatedAt: new Date(c.updatedAt) });
+    },
+  };
+
+  // Account deletion: everything this user owns goes. Queued versions are skipped by the
+  // worker once their row is gone.
+  async function removeUserData(userId: string) {
+    for (const [id, d] of documents) if (d.userId === userId) documents.delete(id);
+    for (const [id, v] of versions) if (v.userId === userId) versions.delete(id);
+    chunks = chunks.filter((c) => c.userId !== userId);
+    for (const [id, c] of chats) if (c.userId === userId) chats.delete(id);
+  }
+
+  return { documentRepo, chatRepo, worker, retrieve, answerModel, state, removeUserData };
 }

@@ -1,4 +1,6 @@
 import type pg from "pg";
+import { REMOVED_ANSWER_TEXT } from "../chat/repository.ts";
+import { GENERIC_FAILURE } from "../ingestion/worker.ts";
 
 // Response shapes. They match frontend/src/types/document.ts exactly.
 export interface DocumentVersionDto {
@@ -9,7 +11,10 @@ export interface DocumentVersionDto {
   failureReason: string | null;
   sizeBytes: number;
   pageCount: number | null;
-  tableCount: number | null;
+  /** A retry could succeed: the last failure wasn't deterministic, and the file is still kept. */
+  canRetry: boolean;
+  /** The text contains instructions aimed at an AI. Shown as a warning; never obeyed. */
+  containsInstructions: boolean;
   createdAt: string;
 }
 
@@ -20,8 +25,6 @@ export interface DocumentDto {
   activeVersionId: string | null;
   latestVersion: DocumentVersionDto;
   versions: DocumentVersionDto[];
-  summary: string | null;
-  suggestedQuestions: string[];
   updatedAt: string;
 }
 
@@ -42,11 +45,13 @@ interface VersionRow {
   failure_reason: string | null;
   size_bytes: number;
   page_count: number | null;
+  contains_instructions: boolean;
+  has_file: boolean;
   created_at: Date;
 }
 
 const VERSION_COLUMNS = `id, document_id, version_number, status, progress, failure_reason,
-  size_bytes, page_count, created_at`;
+  size_bytes, page_count, contains_instructions, file is not null as has_file, created_at`;
 
 function toVersionDto(row: VersionRow): DocumentVersionDto {
   return {
@@ -57,7 +62,8 @@ function toVersionDto(row: VersionRow): DocumentVersionDto {
     failureReason: row.failure_reason,
     sizeBytes: row.size_bytes,
     pageCount: row.page_count,
-    tableCount: null,
+    canRetry: row.status === "failed" && row.has_file && row.failure_reason === GENERIC_FAILURE,
+    containsInstructions: row.contains_instructions,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -74,8 +80,6 @@ function toDocumentDto(row: DocumentRow, versionRows: VersionRow[]): DocumentDto
     activeVersionId: row.active_version_id,
     latestVersion: versions.at(-1)!,
     versions,
-    summary: null,
-    suggestedQuestions: [],
     updatedAt: row.updated_at.toISOString(),
   };
 }
@@ -163,16 +167,17 @@ export function createDocumentRepository(pool: pg.Pool) {
          where id = (select id from document_versions
                      where document_id = $1 and user_id = $2
                      order by version_number desc limit 1)
-           and status = 'failed' and file is not null
+           and status = 'failed' and file is not null and failure_reason = $3
          returning id`,
-        [documentId, userId],
+        [documentId, userId, GENERIC_FAILURE],
       );
       return rows[0]?.id ?? null;
     },
 
     /**
      * Hard delete. Versions and chunks (vectors) go with the document by cascade; past
-     * answers keep their citation but lose the quoted text, and chats stop scoping to it.
+     * answers that cited it are replaced by a "removed" notice (their text came from it),
+     * their citations lose the quoted text, and chats stop scoping to it.
      */
     async remove(userId: string, documentId: string): Promise<boolean> {
       const client = await pool.connect();
@@ -192,7 +197,7 @@ export function createDocumentRepository(pool: pg.Pool) {
           [documentId, userId],
         );
         await client.query(
-          `update messages m set citations = (
+          `update messages m set content = $3, citations = (
              select jsonb_agg(case when c->>'documentId' = $1
                                    then c || '{"snippet": "", "status": "deleted"}'::jsonb
                                    else c end)
@@ -200,7 +205,7 @@ export function createDocumentRepository(pool: pg.Pool) {
            from chats ch
            where ch.id = m.chat_id and ch.user_id = $2
              and m.citations @> jsonb_build_array(jsonb_build_object('documentId', $1::text))`,
-          [documentId, userId],
+          [documentId, userId, REMOVED_ANSWER_TEXT],
         );
         await client.query("commit");
         return true;

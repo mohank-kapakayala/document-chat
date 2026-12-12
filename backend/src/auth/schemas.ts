@@ -32,3 +32,8 @@ export interface PublicUser {
   email: string;
   name: string;
 }
+
+/** Deleting an account needs the current password, so a stolen session alone can't do it. */
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, "Enter your password").max(128),
+});

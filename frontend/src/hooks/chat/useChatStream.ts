@@ -21,8 +21,22 @@ function useChatStream(chatId: string): UseChatStreamResult {
   const queryClient = useQueryClient();
   const [answer, setAnswer] = useState<StreamingAnswer | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(false);
 
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  // Abort the in-flight answer when the page really unmounts. React Strict Mode (on in
+  // development) runs this cleanup and re-mounts straight away; aborting then would cancel
+  // the first question of a new chat, which is sent on mount. So wait a tick and abort
+  // only if the component didn't come back.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const controller = controllerRef.current;
+      setTimeout(() => {
+        if (!mountedRef.current) controller?.abort();
+      }, 0);
+    };
+  }, []);
 
   const settle = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.chat(chatId) });
@@ -44,9 +58,13 @@ function useChatStream(chatId: string): UseChatStreamResult {
         noAnswer: false,
         createdAt: new Date().toISOString(),
       };
-      queryClient.setQueryData<Chat>(QUERY_KEYS.chat(chatId), (chat) =>
-        chat ? { ...chat, messages: [...chat.messages, optimisticMessage] } : chat,
-      );
+      queryClient.setQueryData<Chat>(QUERY_KEYS.chat(chatId), (chat) => {
+        if (!chat) return chat;
+        // Retry of an unanswered question: the server reuses it, so don't show it twice.
+        const last = chat.messages.at(-1);
+        if (last?.role === MESSAGE_ROLE.USER && last.content === content) return chat;
+        return { ...chat, messages: [...chat.messages, optimisticMessage] };
+      });
       setAnswer({ content: '', citations: null, noAnswer: false, status: ANSWER_STATUS.STREAMING });
 
       try {

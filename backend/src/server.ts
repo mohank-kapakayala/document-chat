@@ -3,19 +3,32 @@ import { createApp, type DocChatDeps } from "./app.ts";
 import { createMemoryAuthRepository } from "./auth/memory-repository.ts";
 import { createPgAuthRepository, type AuthRepository } from "./auth/repository.ts";
 import { createClaudeAnswerModel } from "./chat/answer.ts";
+import { createGeminiAnswerModel } from "./chat/gemini.ts";
 import { createChatRepository } from "./chat/repository.ts";
 import { createPgRetriever } from "./chat/retrieve.ts";
 import { loadConfig } from "./config.ts";
 import { createDocumentRepository } from "./documents/repository.ts";
 import { createLocalEmbedder } from "./ingestion/embed.ts";
 import { createIngestionWorker } from "./ingestion/worker.ts";
+import { loadSnapshot, startAutosave } from "./memory/snapshot.ts";
 import { createMemoryDocChat } from "./memory/store.ts";
 
 const config = loadConfig();
 const embedder = createLocalEmbedder();
-const answerModel = createClaudeAnswerModel(config.answerModel);
+const answerModel =
+  config.answerProvider === "gemini"
+    ? createGeminiAnswerModel(config.answerModel, config.geminiApiKey)
+    : createClaudeAnswerModel(config.answerModel);
+const answerKeyMissing =
+  config.answerProvider === "gemini" ? !config.geminiApiKey : !process.env.ANTHROPIC_API_KEY;
+const answerKeyName = config.answerProvider === "gemini" ? "GEMINI_API_KEY" : "ANTHROPIC_API_KEY";
+console.log(`[chat] answers by ${config.answerProvider} (${config.answerModel})`);
+if (answerKeyMissing) {
+  console.warn(`[chat] ${answerKeyName} is not set: questions will fail until it is added to .env.`);
+}
 
 let pool: pg.Pool | null = null;
+let snapshotSaver: { flush(): void; stop(): void } | null = null;
 let authRepo: AuthRepository;
 let docChat: DocChatDeps;
 if (config.databaseUrl) {
@@ -30,9 +43,27 @@ if (config.databaseUrl) {
     answerModel,
   };
 } else {
-  console.warn("[storage] DATABASE_URL not set: using in-memory storage. All data is lost on restart.");
-  authRepo = createMemoryAuthRepository().repo;
-  docChat = createMemoryDocChat(embedder, answerModel);
+  const memoryAuth = createMemoryAuthRepository();
+  const memoryDocChat = createMemoryDocChat(embedder, answerModel);
+  authRepo = memoryAuth.repo;
+  docChat = memoryDocChat;
+  const snapshotFile = config.memorySnapshotFile;
+  if (snapshotFile) {
+    const snapshot = loadSnapshot(snapshotFile);
+    if (snapshot) {
+      memoryAuth.state.import(snapshot.auth);
+      memoryDocChat.state.import(snapshot.docChat);
+    }
+    console.warn(
+      `[storage] DATABASE_URL not set: using in-memory storage, saved to ${snapshotFile} between restarts` +
+        (snapshot ? ` (loaded ${snapshot.auth.users.length} user(s), ${snapshot.docChat.documents.length} document(s))` : ""),
+    );
+    snapshotSaver = startAutosave(snapshotFile, {
+      export: () => ({ auth: memoryAuth.state.export(), docChat: memoryDocChat.state.export() }),
+    });
+  } else {
+    console.warn("[storage] DATABASE_URL not set: using in-memory storage. All data is lost on restart.");
+  }
 }
 const { worker } = docChat;
 const app = createApp({ config, authRepo, docChat });
@@ -58,6 +89,8 @@ sweep.unref();
 function shutdown(signal: string) {
   console.log(`${signal} received, shutting down`);
   clearInterval(sweep);
+  snapshotSaver?.stop();
+  snapshotSaver?.flush();
   server.close(() => {
     (pool ? pool.end() : Promise.resolve()).finally(() => process.exit(0));
   });

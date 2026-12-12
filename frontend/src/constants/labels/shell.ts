@@ -11,4 +11,6 @@ export const SHELL_LABELS = {
   deleteChat: 'Delete chat',
   deleteChatFailed: "Couldn't delete the chat.",
   signOut: 'Sign out',
+  accountActions: 'Account actions',
+  deleteAccount: 'Delete account',
 } as const;

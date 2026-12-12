@@ -11,7 +11,8 @@ const version = (id: string, status: IngestionStatus): DocumentVersion => ({
   failureReason: null,
   sizeBytes: 1000,
   pageCount: 1,
-  tableCount: 0,
+  canRetry: false,
+  containsInstructions: false,
   createdAt: '2026-01-01T00:00:00.000Z',
 });
 
@@ -22,8 +23,6 @@ const documentWith = (latest: DocumentVersion, activeVersionId: string | null): 
   activeVersionId,
   latestVersion: latest,
   versions: [latest],
-  summary: null,
-  suggestedQuestions: [],
   updatedAt: latest.createdAt,
 });
 

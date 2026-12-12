@@ -27,6 +27,6 @@ export const LANDING_PILLARS = [
   {
     key: 'delete',
     title: 'Delete means gone',
-    body: 'Deleting a document removes the file, every version, its index and its summary.',
+    body: 'Deleting a document removes the file, every version, its index and any answers built from it.',
   },
 ] as const;

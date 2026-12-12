@@ -6,6 +6,7 @@ export const API_ROUTES = {
   login: '/auth/login',
   signup: '/auth/signup',
   logout: '/auth/logout',
+  account: '/auth/account',
   documents: '/documents',
   document: (documentId: string) => `/documents/${encodeURIComponent(documentId)}`,
   documentRetry: (documentId: string) => `/documents/${encodeURIComponent(documentId)}/retry`,

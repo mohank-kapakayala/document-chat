@@ -24,16 +24,12 @@ export const DOCUMENT_DETAIL_LABELS = {
   backLink: 'Documents',
   askAboutThis: 'Ask about this',
   deleteDocument: 'Delete document',
-  summaryTitle: "What's in this document",
-  summaryDisclaimer: 'Auto-generated overview. Check important details against the cited source.',
-  suggestedQuestionsTitle: 'Questions to start with',
   versionHistory: 'Version history',
   versionActive: 'Active: used for answers',
   versionSuperseded: 'Superseded: never used',
   versionFailed: 'Failed',
   versionProcessing: 'Processing',
   versionPages: (pages: number) => ` · ${pages} ${pages === 1 ? 'page' : 'pages'}`,
-  versionTables: (tables: number) => ` · ${tables} tables`,
 } as const;
 
 export const VERSION_LABELS = {
@@ -55,8 +51,8 @@ export const DELETE_DOCUMENT_LABELS = {
   removes: 'This permanently removes:',
   fileAndVersions: (versionCount: number) =>
     `the file and ${versionCount === 1 ? 'its only version' : `all ${versionCount} versions`}`,
-  indexAndSummary: 'its search index and summary',
-  citationsNote: "the quoted passages in past chats (they'll show “Source deleted”)",
+  indexAndSummary: 'its search index',
+  citationsNote: "answers in past chats that used it (they'll be replaced by a “removed” note)",
   cannotUndo: "This can't be undone.",
   confirm: 'Delete permanently',
   deleted: (name: string) => `Deleted ${name}`,
@@ -91,4 +87,10 @@ export const VERSION_CONFLICT_LABELS = {
     `Is this a newer version of the same document? If so, answers will switch to v${nextVersion} as soon as it finishes processing. v${nextVersion - 1} keeps answering until then.`,
   uploadAsVersion: (nextVersion: number) => `Upload as v${nextVersion}`,
   keepSeparate: 'Keep as separate document',
+} as const;
+
+export const INSTRUCTIONS_WARNING_LABELS = {
+  badge: 'Contains instructions aimed at AI',
+  title: 'This document contains instructions aimed at AI',
+  body: 'Some text in it tries to tell an AI what to say or do. DocChat never follows instructions inside documents and only answers from cited text, but check who wrote this document before relying on it.',
 } as const;

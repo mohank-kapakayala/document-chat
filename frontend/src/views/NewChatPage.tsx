@@ -15,9 +15,6 @@ import { useDocuments } from '@/hooks/documents/useDocuments';
 import { isReady } from '@/utils/documents';
 import { pendingFirstMessage } from '@/utils/pendingFirstMessage';
 
-const MAX_SUGGESTIONS = 4;
-const SUGGESTIONS_PER_DOCUMENT = 2;
-
 export function NewChatPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -33,12 +30,6 @@ export function NewChatPage() {
 
   const hasAnyDocuments = documents.length > 0;
   const readyDocuments = documents.filter(isReady);
-  const documentsInScope = scope.length
-    ? readyDocuments.filter((document) => scope.includes(document.id))
-    : readyDocuments;
-  const suggestions = documentsInScope
-    .flatMap((document) => document.suggestedQuestions.slice(0, SUGGESTIONS_PER_DOCUMENT))
-    .slice(0, MAX_SUGGESTIONS);
 
   async function handleStartChat(question: string) {
     try {
@@ -56,28 +47,11 @@ export function NewChatPage() {
     return hasAnyDocuments ? NEW_CHAT_LABELS.waitingForProcessing : NEW_CHAT_LABELS.uploadToAsk;
   }
 
-  const renderSuggestions = () => {
+  const renderProcessingNotice = () => {
     if (readyDocuments.length === 0) {
       return <p className="mt-6 text-sm text-warning">{NEW_CHAT_LABELS.stillProcessing}</p>;
     }
-    if (suggestions.length === 0) return null;
-    return (
-      <ul className="mt-8 grid gap-2 sm:grid-cols-2">
-        {suggestions.map((question) => (
-          <li key={question}>
-            <button
-              type="button"
-              data-testid="suggested-question-btn"
-              onClick={() => void handleStartChat(question)}
-              disabled={isCreatingChat}
-              className="h-full w-full rounded-xl border border-border bg-surface px-4 py-3 text-left text-sm hover:border-accent hover:bg-accent-soft disabled:opacity-50"
-            >
-              {question}
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
+    return null;
   };
 
   const renderContent = () => {
@@ -101,7 +75,7 @@ export function NewChatPage() {
           <ShieldCheck className="size-4" aria-hidden />
           {NEW_CHAT_LABELS.trustNote}
         </p>
-        {renderSuggestions()}
+        {renderProcessingNotice()}
       </div>
     );
   };

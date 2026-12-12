@@ -3,8 +3,8 @@ import type { CitationDto } from "./repository.ts";
 import type { RetrievedChunk } from "./retrieve.ts";
 
 export const INSUFFICIENT = "INSUFFICIENT_INFORMATION";
-export const NO_ANSWER_TEXT =
-  "I couldn't find enough information in your documents to answer this. Try rephrasing, or check that the right documents are in scope.";
+// The UI adds its own hint (rephrase / check scope) below this, so it isn't repeated here.
+export const NO_ANSWER_TEXT = "I couldn't find enough information in your documents to answer this.";
 
 const SYSTEM_PROMPT = `You answer questions using only the documents provided in the user's message.
 
@@ -55,6 +55,7 @@ export function createAnswerAssembler(chunks: RetrievedChunk[]) {
         documentName: chunk.documentName,
         page: chunk.page,
         snippet: chunk.content.slice(0, SNIPPET_MAX_LENGTH),
+        highlight: null,
         status: "active",
       });
     }
@@ -188,5 +189,21 @@ export class AnswerRefusedError extends Error {
   constructor() {
     super("The model declined to answer this question.");
     this.name = "AnswerRefusedError";
+  }
+}
+
+/** The answer service has no usable credentials (missing, invalid or not permitted). */
+export class AnswerUnavailableError extends Error {
+  constructor() {
+    super("The answer service isn't configured.");
+    this.name = "AnswerUnavailableError";
+  }
+}
+
+/** The answer service is rate limiting this server. */
+export class AnswerRateLimitedError extends Error {
+  constructor() {
+    super("The answer service is rate limited.");
+    this.name = "AnswerRateLimitedError";
   }
 }

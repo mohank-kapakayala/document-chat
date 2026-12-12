@@ -16,7 +16,10 @@ const config: AppConfig = {
   cookieSecure: false,
   trustProxy: "loopback",
   rateLimit: false,
+  memorySnapshotFile: null,
+  answerProvider: "gemini",
   answerModel: "unused",
+  geminiApiKey: undefined,
   uploadMaxBytes: 1024,
   retrievalMinSimilarity: 0.6,
 };

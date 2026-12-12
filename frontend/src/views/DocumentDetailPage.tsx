@@ -8,7 +8,7 @@ import { PageLoader } from '@/components/loaders/PageLoader';
 import { Button } from '@/components/ui/Button';
 import { DOCUMENT_DETAIL_LABELS, ROUTE_BUILDERS, ROUTES } from '@/constants';
 import { DeleteDocumentDialog } from '@/features/documents/DeleteDocumentDialog';
-import { DocumentSummary } from '@/features/documents/DocumentSummary';
+import { InstructionsWarning } from '@/features/documents/InstructionsWarning';
 import { StatusBadge } from '@/features/documents/StatusBadge';
 import { VersionHistory } from '@/features/documents/VersionHistory';
 import { VersionLabel } from '@/features/documents/VersionLabel';
@@ -91,7 +91,9 @@ export function DocumentDetailPage({ id }: DocumentDetailPageProps) {
         </div>
       </header>
 
-      {document.summary ? <DocumentSummary document={document} summary={document.summary} /> : null}
+      {document.latestVersion.containsInstructions ? (
+        <InstructionsWarning className="mt-6" />
+      ) : null}
 
       <VersionHistory document={document} />
 

@@ -10,4 +10,7 @@ export const authApi = {
   signup: (input: SignupInput): Promise<User> =>
     apiFetch(API_ROUTES.signup, { method: 'POST', body: input, schema: userSchema }),
   logout: (): Promise<void> => apiFetch(API_ROUTES.logout, { method: 'POST' }),
+  // Permanently deletes the account and everything in it; needs the current password.
+  deleteAccount: (password: string): Promise<void> =>
+    apiFetch(API_ROUTES.account, { method: 'DELETE', body: { password } }),
 };

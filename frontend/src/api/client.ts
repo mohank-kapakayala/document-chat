@@ -51,5 +51,18 @@ export async function apiFetch<T>(
 
   if (response.status === HTTP_STATUS.NO_CONTENT) return undefined as T;
   const data: unknown = await response.json();
-  return schema ? schema.parse(data) : (data as T);
+  if (!schema) return data as T;
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) {
+    // A contract mismatch between frontend and backend. Log which fields failed (never
+    // their values, which may be document text) so it isn't swallowed silently.
+    const fields = parsed.error.issues.map((issue) => issue.path.join('.') || '(root)');
+    console.error(`[api] unexpected response shape from ${method} ${path}:`, fields);
+    throw new ApiError(
+      response.status,
+      API_ERROR_CODE.HTTP_ERROR,
+      DEFAULT_ERROR_MESSAGES.requestFailed,
+    );
+  }
+  return parsed.data;
 }

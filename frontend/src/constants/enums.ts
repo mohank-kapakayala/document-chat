@@ -16,6 +16,8 @@ export const MESSAGE_ROLE = {
 export const CITATION_STATUS = {
   ACTIVE: 'active',
   DELETED: 'deleted',
+  // The cited version has since been replaced by a newer one.
+  SUPERSEDED: 'superseded',
 } as const;
 
 // Lifecycle of an assistant answer as the UI shows it.

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { CITATION_LABELS, ROUTE_BUILDERS, SOURCES_PANEL_LABELS } from '@/constants';
 import type { Citation } from '@/types/chat';
 import { cn } from '@/utils';
-import { isCitationDeleted } from '@/utils/citations';
+import { isCitationDeleted, isCitationSuperseded, splitHighlight } from '@/utils/citations';
 
 interface SourcesPanelProps {
   citations: Citation[];
@@ -73,6 +73,11 @@ export function SourcesPanel({ citations, activeIndex, onClose }: SourcesPanelPr
                       <p className="font-mono text-xs text-muted">
                         {SOURCES_PANEL_LABELS.version(citation.versionNumber, citation.page)}
                       </p>
+                      {isCitationSuperseded(citation) ? (
+                        <p className="mt-0.5 text-xs text-warning">
+                          {SOURCES_PANEL_LABELS.superseded}
+                        </p>
+                      ) : null}
                     </>
                   )}
                 </div>
@@ -81,7 +86,7 @@ export function SourcesPanel({ citations, activeIndex, onClose }: SourcesPanelPr
                 <>
                   <blockquote className="mt-3 flex gap-2 border-l-2 border-accent/40 pl-3 text-sm leading-relaxed">
                     <Quote className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
-                    <span className="whitespace-pre-wrap">{citation.snippet}</span>
+                    <HighlightedSnippet citation={citation} />
                   </blockquote>
                   <Link
                     href={ROUTE_BUILDERS.document(citation.documentId)}
@@ -98,5 +103,18 @@ export function SourcesPanel({ citations, activeIndex, onClose }: SourcesPanelPr
         })}
       </ol>
     </aside>
+  );
+}
+
+// The passage, with the exact supporting text marked when the server provided it.
+function HighlightedSnippet({ citation }: { citation: Citation }) {
+  const parts = splitHighlight(citation.snippet, citation.highlight);
+  if (!parts) return <span className="whitespace-pre-wrap">{citation.snippet}</span>;
+  return (
+    <span className="whitespace-pre-wrap">
+      {parts.before}
+      <mark className="rounded bg-accent-soft px-0.5 text-foreground">{parts.match}</mark>
+      {parts.after}
+    </span>
   );
 }

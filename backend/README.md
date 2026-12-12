@@ -17,8 +17,11 @@ pnpm dev                      # http://localhost:4000
 
 **No database yet?** Leave `DATABASE_URL` unset and skip `createdb`/`pnpm migrate`. The API
 then keeps users, sessions, documents, chunks and chats in memory (indexing and answers work
-the same) and logs a warning at startup. Everything is lost on restart, so sign up again
-each time. Production refuses to start without `DATABASE_URL`.
+the same) and logs a warning at startup. In development the store is saved to
+`backend/.data/memory-store.json` (gitignored, owner-only) every few seconds and on
+shutdown, and loaded on startup, so `pnpm dev` restarts keep your account and documents.
+Delete that file to start fresh, or set `MEMORY_SNAPSHOT_FILE=` (empty) to keep nothing.
+Production refuses to start without `DATABASE_URL`.
 
 Run the frontend (`cd frontend && pnpm dev`) and open http://localhost:3000. Next rewrites
 `/api/*` to this server (`API_ORIGIN`, default `http://localhost:4000`), so the browser only
@@ -32,6 +35,7 @@ ever talks to one origin.
 | POST | `/api/auth/login` | `{ email, password }` | `200` user, sets session cookie |
 | POST | `/api/auth/logout` | – | `204`, session deleted, cookie cleared |
 | GET  | `/api/auth/me` | – | `200` user, or `401 unauthenticated` |
+| DELETE | `/api/auth/account` | `{ password }` | `204`: the user and everything they own (documents, versions, chunks, chats) deleted; cookie cleared. `403 invalid_password` otherwise |
 | GET  | `/api/health` | – | `200 { ok: true }` |
 
 ## Documents and chat API (all require a session)

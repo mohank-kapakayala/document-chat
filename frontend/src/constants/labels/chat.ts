@@ -48,6 +48,7 @@ export const CITATION_LABELS = {
     `${documentName} · v${versionNumber}${page ? ` · p. ${page}` : ''}`,
   chipAriaLabel: (index: number, description: string) => `Source ${index}: ${description}`,
   deleted: 'deleted',
+  supersededSuffix: ' · replaced by a newer version',
   linksNotClickable: 'Links in answers are not clickable',
 } as const;
 
@@ -68,4 +69,5 @@ export const SOURCES_PANEL_LABELS = {
   version: (versionNumber: number, page: number | null) =>
     `v${versionNumber}${page ? ` · page ${page}` : ''}`,
   openDocument: 'Open document',
+  superseded: 'This version has since been replaced by a newer one.',
 } as const;

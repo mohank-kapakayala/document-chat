@@ -5,7 +5,7 @@ import { HttpError } from "../http/errors.ts";
 import { currentUser, requireAuth } from "./middleware.ts";
 import { getDummyHash, hashPassword, verifyPassword } from "./passwords.ts";
 import type { AuthRepository } from "./repository.ts";
-import { credentialsSchema, signupSchema, type PublicUser } from "./schemas.ts";
+import { credentialsSchema, deleteAccountSchema, signupSchema, type PublicUser } from "./schemas.ts";
 import {
   clearSessionCookie,
   hashToken,
@@ -20,7 +20,15 @@ const INVALID_CREDENTIALS = new HttpError(
   "Email or password is incorrect.",
 );
 
-export function authRouter(config: AppConfig, repo: AuthRepository): Router {
+/**
+ * onUserDeleted removes data stored outside the auth repository (the in-memory document
+ * store). Postgres needs none: deleting the user cascades to everything they own.
+ */
+export function authRouter(
+  config: AppConfig,
+  repo: AuthRepository,
+  onUserDeleted?: (userId: string) => Promise<void>,
+): Router {
   const router = Router();
 
   const limiter = (windowMs: number, limit: number) =>
@@ -84,6 +92,20 @@ export function authRouter(config: AppConfig, repo: AuthRepository): Router {
   router.post("/logout", async (req, res) => {
     const token = readSessionToken(req, config);
     if (token) await repo.deleteSession(hashToken(token));
+    clearSessionCookie(res, config);
+    res.status(204).end();
+  });
+
+  // Permanently deletes the account and everything in it. Requires the current password.
+  router.delete("/account", limiter(15 * 60 * 1000, 10), requireAuth(config, repo), async (req, res) => {
+    const { password } = deleteAccountSchema.parse(req.body ?? {});
+    const user = currentUser(res);
+    const record = await repo.findUserByEmail(user.email);
+    if (!record || record.id !== user.id || !(await verifyPassword(record.passwordHash, password))) {
+      throw new HttpError(403, "invalid_password", "That password is incorrect.");
+    }
+    await onUserDeleted?.(user.id);
+    await repo.deleteUser(user.id);
     clearSessionCookie(res, config);
     res.status(204).end();
   });

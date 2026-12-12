@@ -12,6 +12,7 @@ import type { DocumentItem } from '@/types/document';
 import { formatRelative } from '@/utils';
 import { isReady } from '@/utils/documents';
 import { DeleteDocumentDialog } from './DeleteDocumentDialog';
+import { InstructionsWarning } from './InstructionsWarning';
 import { StatusBadge } from './StatusBadge';
 import { VersionLabel } from './VersionLabel';
 
@@ -51,6 +52,9 @@ export function DocumentRow({ document, onUploadVersion }: DocumentRowProps) {
             {DOCUMENT_LIST_LABELS.updated(formatRelative(document.updatedAt))}
           </span>
         </div>
+        {latestVersion.containsInstructions ? (
+          <InstructionsWarning compact className="mt-1" />
+        ) : null}
         {isFailed && latestVersion.failureReason ? (
           <p className="mt-1 text-xs text-danger">{latestVersion.failureReason}</p>
         ) : null}
@@ -58,7 +62,7 @@ export function DocumentRow({ document, onUploadVersion }: DocumentRowProps) {
 
       <StatusBadge version={latestVersion} />
 
-      {isFailed ? (
+      {isFailed && latestVersion.canRetry ? (
         <Button
           variant="secondary"
           size="sm"

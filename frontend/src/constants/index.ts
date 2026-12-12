@@ -14,7 +14,7 @@ export {
 export { UPLOAD_LIMITS, ACCEPTED_EXTENSIONS, ACCEPT_ATTRIBUTE } from './upload';
 export { COMMON_LABELS, PAGE_TITLES, DEFAULT_ERROR_MESSAGES } from './labels/common';
 export { LANDING_LABELS, LANDING_PILLARS } from './labels/landing';
-export { AUTH_LABELS, AUTH_VALIDATION_MESSAGES } from './labels/auth';
+export { AUTH_LABELS, AUTH_VALIDATION_MESSAGES, DELETE_ACCOUNT_LABELS } from './labels/auth';
 export { SHELL_LABELS } from './labels/shell';
 export {
   DOCUMENT_LIST_LABELS,
@@ -24,6 +24,7 @@ export {
   DELETE_DOCUMENT_LABELS,
   UPLOAD_LABELS,
   VERSION_CONFLICT_LABELS,
+  INSTRUCTIONS_WARNING_LABELS,
 } from './labels/documents';
 export {
   CHAT_LABELS,

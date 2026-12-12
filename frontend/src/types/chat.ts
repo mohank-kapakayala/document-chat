@@ -12,6 +12,9 @@ export const citationSchema = z.object({
   documentName: z.string(),
   page: z.number().nullable(),
   snippet: z.string(),
+  // The exact supporting text inside the snippet, highlighted in the Sources panel.
+  // Absent on answers saved before highlights existed: treated as "nothing to highlight".
+  highlight: z.string().nullable().default(null),
   status: z.enum(CITATION_STATUS),
 });
 export type Citation = z.infer<typeof citationSchema>;

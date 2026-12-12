@@ -15,6 +15,11 @@ export interface AuthRepository {
   findSessionUser(tokenHash: Buffer, now: Date): Promise<PublicUser | null>;
   deleteSession(tokenHash: Buffer): Promise<void>;
   deleteExpiredSessions(now: Date): Promise<number>;
+  /**
+   * Deletes the user and, in Postgres, everything they own (sessions, documents, versions,
+   * chunks, chats, messages) by foreign-key cascade. Returns false if there was no such user.
+   */
+  deleteUser(userId: string): Promise<boolean>;
 }
 
 const UNIQUE_VIOLATION = "23505";
@@ -63,6 +68,11 @@ export function createPgAuthRepository(pool: pg.Pool): AuthRepository {
 
     async deleteSession(tokenHash) {
       await pool.query("delete from sessions where token_hash = $1", [tokenHash]);
+    },
+
+    async deleteUser(userId) {
+      const { rowCount } = await pool.query("delete from users where id = $1", [userId]);
+      return (rowCount ?? 0) > 0;
     },
 
     async deleteExpiredSessions(now) {

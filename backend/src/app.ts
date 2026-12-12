@@ -22,6 +22,8 @@ export interface DocChatDeps {
   worker: IngestionWorker;
   retrieve: Retriever;
   answerModel: AnswerModel;
+  /** Removes a deleted account's data when the user row's cascade doesn't (in-memory store). */
+  removeUserData?: (userId: string) => Promise<void>;
 }
 
 export interface AppDeps {
@@ -43,7 +45,7 @@ export function createApp({ config, authRepo, docChat }: AppDeps) {
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
-  app.use("/api/auth", authRouter(config, authRepo));
+  app.use("/api/auth", authRouter(config, authRepo, docChat?.removeUserData));
   if (docChat) {
     const auth = requireAuth(config, authRepo);
     app.use("/api/documents", documentsRouter(config, docChat.documentRepo, docChat.worker, auth));

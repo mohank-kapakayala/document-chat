@@ -9,7 +9,7 @@ claim came from.
 ### Option A: Docker (one command)
 
 ```bash
-ANTHROPIC_API_KEY=<your key> docker compose up --build
+GEMINI_API_KEY=<your key> docker compose up --build
 # open http://localhost:3000
 ```
 
@@ -19,11 +19,11 @@ Postgres with pgvector, the API and the web app all start; migrations run on boo
 
 Requires Node 26 (`.nvmrc`), pnpm, and Postgres 13+ **with the pgvector extension**.
 To try it without a database, leave `DATABASE_URL` unset and skip `createdb`: the API runs on
-in-memory storage, which is lost on restart (see `backend/README.md`).
+in-memory storage, saved to a local file between dev restarts (see `backend/README.md`).
 
 ```bash
 nvm use
-cp backend/.env.example backend/.env   # set DATABASE_URL and ANTHROPIC_API_KEY
+cp backend/.env.example backend/.env   # set GEMINI_API_KEY (and DATABASE_URL, or leave it unset for in-memory)
 createdb docchat
 pnpm install && pnpm setup             # installs both apps, runs migrations
 pnpm dev                               # API on :4000, web on :3000
@@ -60,22 +60,40 @@ Browser ──► Next.js 16 (frontend/) ──/api/* rewrite──► Express 5
 - **Answering** (`backend/src/chat/`):
   1. **Retrieve**: embed the question, cosine search over *the user's own chunks* of each
      document's *active version* (and the chat's document scope), top 6.
-  2. **Gate**: if no chunk reaches the similarity threshold (0.6), reply "not enough
+  2. **Gate**: if no chunk reaches the similarity threshold (0.45), reply "not enough
      information" **without calling the model**.
-  3. **Generate**: `claude-opus-5-5` with each chunk as a `document` content block and
-     Claude's citations feature on. The system prompt forbids outside knowledge and treats
-     document text as untrusted data.
-  4. **Cite**: citations come from the API's `citations_delta` events (`document_index` →
-     retrieved chunk), never from parsing model text. An answer with zero citations is
-     replaced by the "not enough information" reply.
-  5. **Stream** over SSE (`meta → token* → citations | no_answer → done`). The saved message
-     is the source of truth the UI shows after the stream ends.
+  3. **Generate**: Gemini (`gemini-3.6-flash` by default) gets each chunk as a numbered
+     source block in the user turn, never in the system instruction. The system
+     instruction forbids outside knowledge and treats document text as untrusted data.
+  4. **Cite and verify**: Gemini has no native document citations, so it must reply in a
+     fixed JSON schema: segments, each with source numbers and a **verbatim quote**. The
+     server keeps a segment only if its quote is found in a chunk it cites, and cites only
+     those chunks. Unverified segments are dropped; if nothing verified remains, the reply
+     is "not enough information". Citations are never parsed from free text.
+     (`ANSWER_PROVIDER=anthropic` switches to Claude with its native citations feature.)
+  5. **Send** over SSE (`meta → token → citations | no_answer → done`). The Gemini answer
+     arrives whole, after verification, not token by token. The saved message is the
+     source of truth the UI shows after the stream ends.
 - **Versions.** Uploading a file with the same name can create a new version. The old
   version keeps answering until the new one is ready; then, in one transaction, the new
   version becomes active and every other version's chunks are deleted, so stale text
   can't be retrieved.
-- **Delete.** Removing a document cascades to its versions, chunks and vectors; past
-  answers keep the citation marker but lose the quoted text ("Source deleted").
+- **Delete.** Removing a document cascades to its versions, chunks and vectors. Past
+  answers that cited it are replaced by "This answer was removed because a document it
+  used was deleted.", and their citations lose the quoted text ("Source deleted"). The
+  user's own questions stay.
+- **Outdated answers.** When a chat is loaded, citations to a version that has since been
+  replaced are labelled "replaced by a newer version".
+- **Documents that address the AI.** Indexing flags text aimed at an AI ("ignore previous
+  instructions", "note to the AI: …") with a local pattern check (no model call). The
+  document shows a warning; the text is never obeyed, because documents only ever reach
+  the model as data.
+- **Highlighted support.** The Sources panel highlights the exact quote the server verified
+  for each citation.
+- **Failures.** Deterministic failures (scanned, damaged, too long) don't offer Retry; only
+  unexpected ones do.
+- **Delete account.** Requires the password and removes the user and everything they own
+  (one cascading delete in Postgres).
 
 ### Schema (`backend/migrations/`)
 
@@ -83,7 +101,7 @@ Browser ──► Next.js 16 (frontend/) ──/api/* rewrite──► Express 5
 |---|---|
 | `users`, `sessions` | Accounts and server-side sessions (`001_auth.sql`) |
 | `documents` | One per uploaded file; `active_version_id` decides what answers use |
-| `document_versions` | Status, progress, failure reason, page count; original bytes until indexed |
+| `document_versions` | Status, progress, failure reason, page count, AI-instruction flag (`003`); original bytes until indexed |
 | `chunks` | Text, page, `vector(384)` embedding, owner and version ids |
 | `chats`, `messages` | Chat history, per-chat document scope, citations as JSON |
 
@@ -96,8 +114,23 @@ Browser ──► Next.js 16 (frontend/) ──/api/* rewrite──► Express 5
 | Exact vector search (no HNSW index) | Per-user filtering can make an approximate index skip results; exact is correct and fast at this scale | Slows down with very large per-user corpora; add HNSW + iterative scans then |
 | In-process ingestion queue | Nothing extra to run | One API instance only; a crash mid-file is retried on restart, not immediately |
 | File bytes in Postgres until indexed | Retry works; no object storage to configure | Large uploads use DB space briefly |
-| Threshold gate before the model | No cost and no guessing when nothing matches | A fixed threshold can reject borderline questions; tune `RETRIEVAL_MIN_SIMILARITY` |
-| Opus at medium effort | Best grounding quality | Higher latency and cost than a smaller model; `ANSWER_MODEL` can change it |
+| Threshold gate before the model | No cost and no guessing when nothing matches | A fixed threshold can reject vague questions, and the margin is thin: 0.45 was picked from a small sample (off-topic 0.29–0.444; short on-topic questions down to 0.47). Off-topic questions that slip through cost a model call but still end as "not enough information" via the quote check. Tune `RETRIEVAL_MIN_SIMILARITY` on real documents |
+| Gemini with quote verification | Works with a Gemini key; every shown segment is checked against a retrieved chunk | Not streamed token by token (the whole answer is verified first); a paraphrase that drifts from its quote can still pass, since only the quote is checked; correct segments with a misquoted source are dropped |
+
+## What I chose not to build (and why)
+
+- **Document summaries and suggested questions.** Both need a model call per upload, and
+  on a shared free-tier quota that competes with users' questions. A summary is also an
+  answer without a question, so it would need the same quote verification as answers.
+  Removed from the API and UI rather than shipped empty.
+- **Table structure.** Tables are extracted as text in reading order; rebuilding rows and
+  columns from PDF positions is a project of its own. No table count is shown rather
+  than a wrong one.
+- **OCR and DOCX.** Scanned PDFs fail with a clear, non-retryable message.
+- **Question rewriting for follow-ups.** It costs a model call per question; recent turns
+  are sent to the model, but retrieval uses the new question only.
+- **Email verification and password reset.** Needed before real use; out of scope for a
+  first version.
 
 ## Known risks and limitations
 
@@ -107,10 +140,15 @@ Browser ──► Next.js 16 (frontend/) ──/api/* rewrite──► Express 5
 - **Follow-up questions** retrieve using only the new question, so "what about page 2?"
   can miss context even though recent turns are sent to the model.
 - **Rate limits** are kept in memory; use a shared store with more than one instance.
+- **The answer model's quota is shared by every user.** On Gemini's free tier, a burst of
+  questions from a few users exhausts the key's limit and everyone sees "usage limit
+  reached". Short waits are retried once; longer ones fail with that message. A paid
+  key (or per-user quotas in the app) is needed before real use.
 - **Signup** returns `409 email_taken`, which reveals that an account exists; fixing this
   needs email verification.
-- **Prompt injection** in documents is mitigated (content blocks only, a system rule, and
-  citations limited to retrieved chunks), not impossible.
+- **Prompt injection** in documents is mitigated (document text only as data, a system
+  rule, quotes verified against retrieved chunks) and flagged with a heuristic warning,
+  not impossible. The flag can miss new phrasings; it is a warning, not the defense.
 - The Docker setup has not been run in the development environment used here (no Docker
   available); the local setup was used for verification.
 

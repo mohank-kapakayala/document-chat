@@ -145,6 +145,7 @@ describe("user isolation and document lifecycle (Postgres + pgvector)", { skip: 
           documentName: "h.txt",
           page: null,
           snippet: "holiday policy",
+          highlight: null,
           status: "active",
         },
       ],

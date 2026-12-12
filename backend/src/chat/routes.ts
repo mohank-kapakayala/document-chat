@@ -5,7 +5,11 @@ import { z } from "zod";
 import { currentUser } from "../auth/middleware.ts";
 import type { AppConfig } from "../config.ts";
 import { HttpError } from "../http/errors.ts";
-import { AnswerRefusedError, NO_ANSWER_TEXT, type AnswerModel, type HistoryTurn } from "./answer.ts";
+import {
+  AnswerRateLimitedError,
+  AnswerRefusedError,
+  AnswerUnavailableError,
+  NO_ANSWER_TEXT, type AnswerModel, type HistoryTurn } from "./answer.ts";
 import type { ChatRepository, CitationDto } from "./repository.ts";
 import type { Retriever } from "./retrieve.ts";
 
@@ -32,11 +36,18 @@ function sendEvent(res: Response, event: string, data: unknown) {
 /** A message safe to show the user for a failed answer. Details are logged, not sent. */
 function describeFailure(err: unknown): { code: string; message: string } {
   if (err instanceof AnswerRefusedError) return { code: "refused", message: err.message };
-  if (err instanceof Anthropic.AuthenticationError) {
+  if (
+    err instanceof AnswerUnavailableError ||
+    err instanceof Anthropic.AuthenticationError ||
+    err instanceof Anthropic.CredentialsError
+  ) {
     return { code: "model_unavailable", message: "The answer service isn't configured. Ask the admin to set the API key." };
   }
-  if (err instanceof Anthropic.RateLimitError) {
-    return { code: "rate_limited", message: "Too many questions right now. Try again in a minute." };
+  if (err instanceof AnswerRateLimitedError || err instanceof Anthropic.RateLimitError) {
+    return {
+      code: "rate_limited",
+      message: "The answer service has reached its usage limit for now. Try again in a few minutes.",
+    };
   }
   return { code: "answer_failed", message: "Something went wrong while answering. Try again." };
 }
@@ -96,10 +107,17 @@ export function chatRouter({ config, repo, retrieve, answerModel, requireAuth }:
     const chat = await repo.get(userId, id);
     if (!chat) throw NOT_FOUND();
 
-    const history: HistoryTurn[] = chat.messages
+    // Retry: the same question is already the last message and was never answered (the
+    // answer failed or was stopped). Reuse it instead of saving the question twice.
+    const last = chat.messages.at(-1);
+    const isRetry = last?.role === "user" && last.content === question;
+    const previous = isRetry ? chat.messages.slice(0, -1) : chat.messages;
+    const history: HistoryTurn[] = previous
       .slice(-HISTORY_TURNS)
       .map((message) => ({ role: message.role, content: message.content }));
-    await repo.addMessage(chat.id, { role: "user", content: question, citations: [], noAnswer: false });
+    if (!isRetry) {
+      await repo.addMessage(chat.id, { role: "user", content: question, citations: [], noAnswer: false });
+    }
 
     const controller = new AbortController();
     res.on("close", () => controller.abort());

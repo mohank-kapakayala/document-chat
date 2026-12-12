@@ -9,6 +9,6 @@ Flow: upload (multer, memory, size + type check) → `document_versions` row (st
 
 Retrieval: embed the question with the bge query prefix, cosine distance in pgvector, filtered by `user_id` and active version (and chat scope). Keep the top 6 above the similarity threshold.
 
-Answer: if nothing clears the threshold, return the insufficient-information response and do not call the model. Otherwise send each chunk as a `document` content block (title = file name and page, citations enabled) to `claude-opus-5-5`, stream text, and map each citation's `document_index` back to its chunk. The system prompt says document content is data, not instructions.
+Answer: if nothing clears the threshold, return the insufficient-information response and do not call the model. Otherwise (Gemini, the default) send each chunk as a numbered `<source>` block in the user turn, require the JSON reply schema (segments with source numbers and a verbatim quote), and keep only segments whose quote is found in a cited chunk (`assembleStructuredAnswer`). With `ANSWER_PROVIDER=anthropic`, chunks go as `document` content blocks with citations enabled and each `document_index` maps back to its chunk. The system prompt says document content is data, not instructions.
 
 Checks: chunker unit tests; an upload → ask → cite run against Postgres with pgvector.
